@@ -1,0 +1,29 @@
+#include <windows.h>
+#include <commctrl.h>
+#include "resource.h"
+
+LANGUAGE LANG_JAPANESE, SUBLANG_DEFAULT
+#pragma code_page(65001)
+
+
+IDD_SETTINGS DIALOGEX 0, 0, 268, 142
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Web API の設定"
+FONT 9, "Meiryo UI"
+BEGIN
+	LTEXT           "バインドアドレス:", -1, 8, 11, 62, 9
+	EDITTEXT        IDC_SETTINGS_BIND, 74, 8, 92, 14, ES_AUTOHSCROLL
+	LTEXT           "127.0.0.1 はこの PC のみ。LAN 内公開は 0.0.0.0。", -1, 8, 25, 252, 9
+
+	LTEXT           "ポート番号:", -1, 8, 43, 62, 9
+	EDITTEXT        IDC_SETTINGS_PORT, 74, 40, 52, 14, ES_NUMBER | ES_AUTOHSCROLL
+
+	LTEXT           "API トークン:", -1, 8, 65, 62, 9
+	EDITTEXT        IDC_SETTINGS_TOKEN, 74, 62, 132, 14, ES_AUTOHSCROLL
+	PUSHBUTTON      "生成(&G)", IDC_SETTINGS_GENERATE, 210, 62, 50, 14
+
+	LTEXT           "iPhone などのブラウザで http://<この PC の IP>:<ポート>/ を開いてください。", -1, 8, 86, 252, 18
+
+	DEFPUSHBUTTON   "OK", IDOK, 158, 120, 48, 16
+	PUSHBUTTON      "キャンセル", IDCANCEL, 212, 120, 48, 16
+END

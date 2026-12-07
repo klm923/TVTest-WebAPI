@@ -1,0 +1,52 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build
+        shell: pwsh
+        run: ./build.ps1 -Configuration Release -Platform all
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: WebAPI
+          path: |
+            bin/x64/Release/WebAPI.tvtp
+            bin/Win32/Release/WebAPI.tvtp
+          if-no-files-found: error
+
+      - name: Package release
+        if: github.event_name == 'release'
+        shell: pwsh
+        run: |
+          $tag = "${{ github.event.release.tag_name }}"
+          New-Item -ItemType Directory -Force -Path dist/x64, dist/x86 | Out-Null
+          Copy-Item bin/x64/Release/WebAPI.tvtp dist/x64/
+          Copy-Item bin/Win32/Release/WebAPI.tvtp dist/x86/
+          Copy-Item README.md, LICENSE dist/x64/
+          Copy-Item README.md, LICENSE dist/x86/
+          Compress-Archive -Path dist/x64/* -DestinationPath "dist/WebAPI-x64-$tag.zip" -Force
+          Compress-Archive -Path dist/x86/* -DestinationPath "dist/WebAPI-x86-$tag.zip" -Force
+
+      - name: Upload release assets
+        if: github.event_name == 'release'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${{ github.event.release.tag_name }}" dist/*.zip --clobber

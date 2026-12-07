@@ -1,0 +1,20 @@
+# Build outputs
+/bin/
+/obj/
+/dist/
+*.tvtp
+*.zip
+*.user
+*.suo
+.vs/
+
+# Plugin settings (contains the API token)
+WebAPI.ini
+
+# Visual Studio
+*.VC.db
+*.VC.opendb
+
+# OS
+Thumbs.db
+Desktop.ini
