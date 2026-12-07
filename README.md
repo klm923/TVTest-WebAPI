@@ -115,6 +115,14 @@ http://192.168.0.10:8765/
 - 表示倍率 25 / 50 / 100 (%) と全画面表示
 - 字幕 ON / OFF
 
+### 画面例
+
+iPhone の Safari で表示した例です。
+
+<p align="center">
+  <img src="docs/screenshot.png" alt="iPhone での操作画面" width="320">
+</p>
+
 ## 字幕の切り替えについて
 
 字幕のオン/オフは、字幕プラグイン `TVCaptionMod2.tvtp` の有効/無効を切り替えることで
