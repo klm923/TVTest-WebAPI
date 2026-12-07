@@ -548,6 +548,7 @@ h1{font-size:18px;margin:0;font-weight:600;flex:1}
 .row{display:flex;align-items:center;gap:10px;margin:10px 0}
 .row:first-child{margin-top:0}
 label{color:#8b96a5;font-size:13px;flex:none;width:86px}
+label.narrow{width:auto}
 select,input[type=text]{flex:1;min-width:0;background:#0e1116;color:#e8eaed;border:1px solid #333b46;border-radius:9px;padding:10px;font-size:15px}
 button{background:#2a313b;color:#e8eaed;border:1px solid #3a434f;border-radius:8px;padding:8px 12px;font-size:15px;cursor:pointer}
 button:active{transform:scale(.98)}
@@ -605,10 +606,14 @@ input[type=range]{flex:1;accent-color:#2f6fed}
 		</div>
 		<div class="row">
 			<button id="mute" class="wide">ミュート</button>
+			<button id="caption" class="wide">字幕</button>
 		</div>
 		<div class="row">
-			<button id="maximize" class="wide">最大化</button>
-			<button id="caption" class="wide">字幕</button>
+			<label class="narrow">倍率</label>
+			<button id="size25" class="wide" title="放送画面の 25%">25</button>
+			<button id="size50" class="wide" title="放送画面の 50%">50</button>
+			<button id="size100" class="wide" title="放送画面の 100%">100</button>
+			<button id="sizeFull" class="wide" title="全画面表示">全</button>
 		</div>
 	</section>
 </div>
@@ -677,9 +682,12 @@ function applyStatus(s){
 	}
 	$("mute").classList.toggle("active", !!s.mute);
 	if (s.window){
-		var maximized = !!s.window.maximized;
-		$("maximize").classList.toggle("on", maximized);
-		$("maximize").textContent = maximized ? "元に戻す" : "最大化";
+		var fullscreen = !!s.window.fullscreen;
+		var zoom = typeof s.window.zoom === "number" ? s.window.zoom : 0;
+		$("size25").classList.toggle("on", !fullscreen && zoom === 25);
+		$("size50").classList.toggle("on", !fullscreen && zoom === 50);
+		$("size100").classList.toggle("on", !fullscreen && zoom === 100);
+		$("sizeFull").classList.toggle("on", fullscreen);
 	}
 	if (s.caption){
 		var caption = !!s.caption.enabled;
@@ -850,11 +858,19 @@ $("mute").onclick = function(){
 	api("/api/v1/mute", {method:"POST", body: JSON.stringify({mute: mute})})
 		.catch(function(e){ console.error(e); });
 };
-$("maximize").onclick = function(){
-	var maximized = !(lastStatus && lastStatus.window && lastStatus.window.maximized);
-	api("/api/v1/window", {method:"POST", body: JSON.stringify({maximized: maximized})})
+function setScale(percent){
+	api("/api/v1/window", {method:"POST", body: JSON.stringify({scale: percent})})
 		.then(applyStatus)
-		.catch(function(e){ alert("最大化状態を変更できませんでした。\n" + e.message); });
+		.catch(function(e){ alert("表示倍率を変更できませんでした。\n" + e.message); });
+}
+$("size25").onclick = function(){ setScale(25); };
+$("size50").onclick = function(){ setScale(50); };
+$("size100").onclick = function(){ setScale(100); };
+$("sizeFull").onclick = function(){
+	if (lastStatus && lastStatus.window && lastStatus.window.fullscreen) return;
+	api("/api/v1/window", {method:"POST", body: JSON.stringify({fullscreen: true})})
+		.then(applyStatus)
+		.catch(function(e){ alert("全画面表示にできませんでした。\n" + e.message); });
 };
 $("caption").onclick = function(){
 	var enabled = !(lastStatus && lastStatus.caption && lastStatus.caption.enabled);
@@ -1614,6 +1630,7 @@ private:
 	std::string BuildCaptionJson();
 
 	bool IsCaptionPluginEnabled() const;
+	bool SetWindowScale(int Percent);
 	bool SetMaximized(bool fMaximize);
 	bool SetFullscreen(bool fFullscreen);
 	bool SetCaptionEnabled(bool fEnable);
@@ -1637,7 +1654,7 @@ bool CWebApiPlugin::GetPluginInfo(TVTest::PluginInfo *pInfo)
 	pInfo->Flags = TVTest::PLUGIN_FLAG_HASSETTINGS;
 	pInfo->pszPluginName = L"Web API";
 	pInfo->pszCopyright = L"Copyright (c) 2026 klm923 / MIT License";
-	pInfo->pszDescription = L"LAN 内のブラウザからチャンネルと音量を操作します。 (v1.0.0)";
+	pInfo->pszDescription = L"LAN 内のブラウザからチャンネルと音量を操作します。 (v1.1.0)";
 	return true;
 }
 
@@ -2021,13 +2038,24 @@ void CWebApiPlugin::HandleApiRequest(ApiRequest &Request)
 
 	if (Request.Path == "/api/v1/window"
 			&& (Request.Method == "PUT" || Request.Method == "POST")) {
+		const std::string ScaleText = GetParam(Request, "scale");
 		const std::string MaximizedText = GetParam(Request, "maximized");
 		const std::string FullscreenText = GetParam(Request, "fullscreen");
+		const bool HasScale = !ScaleText.empty();
 		const bool HasMaximized = !MaximizedText.empty();
 		const bool HasFullscreen = !FullscreenText.empty();
+		int Scale = 0;
 		bool Maximized = false;
 		bool Fullscreen = false;
 
+		if (HasScale) {
+			// TVTest の [倍率] と同じ 25 / 50 / 100 (%)
+			if (!ParseInt(ScaleText, &Scale)
+					|| (Scale != 25 && Scale != 50 && Scale != 100)) {
+				SetError(Request, 400, "scale は 25 / 50 / 100 のいずれかを指定してください");
+				return;
+			}
+		}
 		if (HasMaximized && !ParseBool(MaximizedText, &Maximized)) {
 			SetError(Request, 400, "maximized が不正です");
 			return;
@@ -2037,24 +2065,31 @@ void CWebApiPlugin::HandleApiRequest(ApiRequest &Request)
 			return;
 		}
 
-		if (!HasMaximized && !HasFullscreen) {
-			// パラメータがない場合は最大化をトグルする
+		if (HasScale && !SetWindowScale(Scale)) {
+			SetError(Request, 500, "表示倍率を変更できませんでした");
+			return;
+		}
+
+		if (!HasScale && !HasMaximized && !HasFullscreen) {
+			// パラメータがない場合は全画面表示をトグルする
 			const HWND hwnd = m_pApp->GetAppWindow();
 			if (hwnd == nullptr) {
 				SetError(Request, 500, "メインウィンドウを取得できませんでした");
 				return;
 			}
-			Maximized = !::IsZoomed(hwnd) && !m_pApp->GetFullscreen();
-		}
-
-		if ((HasMaximized || (!HasMaximized && !HasFullscreen))
-				&& !SetMaximized(Maximized)) {
-			SetError(Request, 500, "最大化状態を変更できませんでした");
-			return;
-		}
-		if (HasFullscreen && !SetFullscreen(Fullscreen)) {
-			SetError(Request, 500, "全画面表示を変更できませんでした");
-			return;
+			if (!SetMaximized(!::IsZoomed(hwnd) && !m_pApp->GetFullscreen())) {
+				SetError(Request, 500, "最大化状態を変更できませんでした");
+				return;
+			}
+		} else {
+			if (HasMaximized && !SetMaximized(Maximized)) {
+				SetError(Request, 500, "最大化状態を変更できませんでした");
+				return;
+			}
+			if (HasFullscreen && !SetFullscreen(Fullscreen)) {
+				SetError(Request, 500, "全画面表示を変更できませんでした");
+				return;
+			}
 		}
 
 		Request.ResponseBody = BuildStatusJson();
@@ -2382,6 +2417,9 @@ std::string CWebApiPlugin::BuildWindowJson()
 	Json += Maximized ? "true" : "false";
 	Json += ",\"fullscreen\":";
 	Json += m_pApp->GetFullscreen() ? "true" : "false";
+	// 表示倍率 (% 単位)。再生していない場合は 0。
+	Json += ",\"zoom\":";
+	Json += IntToString(m_pApp->GetZoom());
 	Json += '}';
 	return Json;
 }
@@ -2414,6 +2452,23 @@ bool CWebApiPlugin::IsCaptionPluginEnabled() const
 			return true;
 	}
 	return false;
+}
+
+
+bool CWebApiPlugin::SetWindowScale(int Percent)
+{
+	LPCTSTR Command = nullptr;
+
+	switch (Percent) {
+	case 25:  Command = TEXT("Zoom25");  break;
+	case 50:  Command = TEXT("Zoom50");  break;
+	case 100: Command = TEXT("Zoom100"); break;
+	default:  return false;
+	}
+
+	// メニューやサイドバーの [倍率] と同じコマンドを実行する。
+	// 全画面表示の解除と最大化状態の復帰もコマンド側で処理される。
+	return m_pApp->DoCommand(Command);
 }
 
 

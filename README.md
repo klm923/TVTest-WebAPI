@@ -2,7 +2,7 @@
 
 TVTest を LAN 内のスマートフォンや PC のブラウザから操作するためのプラグインです。
 チャンネル切替・音量・消音・BonDriver(チューナー)の切替に加え、
-ウィンドウの最大化と字幕表示のオン/オフを REST API と
+ウィンドウの表示倍率・全画面表示と字幕表示のオン/オフを REST API と
 Server-Sent Events (SSE) で提供します。
 
 外部ライブラリには依存せず、Winsock による最小限の HTTP/1.1 サーバーを
@@ -16,9 +16,9 @@ Server-Sent Events (SSE) で提供します。
 - チャンネル一覧の取得と選択 (UHF / BS / CS の切替に対応)
 - BonDriver の列挙と切替
 - 音量の取得・設定、消音の切替
-- ウィンドウの最大化・元のサイズへの復帰、全画面表示の切替
+- 表示倍率 (25% / 50% / 100%) の切替と全画面表示
 - 字幕プラグイン (TVCaptionMod2) の有効/無効による字幕表示の切替
-- チャンネル・サービス・BonDriver・音量の変更を SSE で通知
+- チャンネル・サービス・BonDriver・音量・表示倍率の変更を SSE で通知
 - トークン認証 (Bearer / `X-Api-Token` / クエリ `token`)
 
 ## 対応環境
@@ -112,7 +112,7 @@ http://192.168.0.10:8765/
 - チャンネル一覧からの選択
 - 前後のチャンネルへの移動
 - 音量スライダーとミュート
-- 最大化 / 元に戻す
+- 表示倍率 25 / 50 / 100 (%) と全画面表示
 - 字幕 ON / OFF
 
 ## 字幕の切り替えについて
@@ -155,8 +155,8 @@ GET /api/v1/status?token=<token>
 | GET | `/api/v1/volume` | 音量と消音状態を取得 |
 | PUT / POST | `/api/v1/volume` | 音量を設定 |
 | POST | `/api/v1/mute` | 消音を設定 |
-| GET | `/api/v1/window` | 最大化・全画面状態を取得 |
-| PUT / POST | `/api/v1/window` | 最大化・全画面表示を設定、または最大化をトグル |
+| GET | `/api/v1/window` | 表示倍率・全画面状態を取得 |
+| PUT / POST | `/api/v1/window` | 表示倍率・全画面表示を設定、または全画面表示をトグル |
 | GET | `/api/v1/caption` | 字幕の表示状態を取得 |
 | PUT / POST | `/api/v1/caption` | 字幕のオン/オフを設定、またはトグル |
 | GET | `/api/v1/events` | SSE で状態変更を受信 |
@@ -191,7 +191,7 @@ GET /api/v1/status?token=<token>
   "service": { "name": "TOKYO MX1", "serviceId": 23608 },
   "volume": 50,
   "mute": false,
-  "window": { "maximized": false, "fullscreen": false },
+  "window": { "maximized": false, "fullscreen": false, "zoom": 100 },
   "caption": { "enabled": true, "plugin": "TVCaptionMod2.tvtp" }
 }
 ```
@@ -302,26 +302,35 @@ BonDriver を一時的に読み込むことがあります。この処理には�
 ### GET /api/v1/window
 
 ```json
-{ "maximized": false, "fullscreen": false }
+{ "maximized": false, "fullscreen": false, "zoom": 100 }
 ```
 
 `fullscreen` は全画面表示の状態です。
+`zoom` は表示倍率 (% 単位) で、TVTest の [倍率] メニューと同じ値です。
+再生していない場合は `0` になります。
 `maximized` は画面全体を覆っている状態で、全画面表示中も `true` になります。
 
 ### PUT / POST /api/v1/window
 
+表示倍率を指定します。TVTest の [倍率] メニューと同じ動作で、
+放送画面のサイズに対する倍率になります。全画面表示中でも指定した倍率に切り替わります。
+
 ```json
-{ "maximized": true }
+{ "scale": 50 }
 ```
 
-`maximized` はタスクバーを避けない全画面表示（Alt+Enter 相当）で画面全体を覆います。
-`fullscreen` を指定した場合も同じ全画面表示を切り替えます。両方指定することもできます。
+`scale` は `25` / `50` / `100` のいずれかです。それ以外の値は `400` になります。
+
+全画面表示 (Alt+Enter 相当) にする場合は `fullscreen` を指定します。
 
 ```json
 { "fullscreen": true }
 ```
 
-パラメータを省略した場合は最大化をトグルします。
+`maximized` は以前のバージョンとの互換用で、`fullscreen` と同じ全画面表示を設定します。
+全画面表示中の `fullscreen` / `maximized` の指定は、状態を維持します。
+
+パラメータを省略した場合は全画面表示をトグルします。
 レスポンスは更新後の `/api/v1/status` と同じ形式です。
 
 ### GET /api/v1/caption
@@ -349,8 +358,8 @@ TVCaptionMod2 が導入されていない場合は `false` になります。
 ### GET /api/v1/events
 
 SSE のストリームを開きます。接続直後に `status` イベントとして現在の状態が送信されます。
-以降はチャンネル・サービス・BonDriver・音量の変更時と、API で最大化・字幕を
-変更したときに `status` イベントが送信されます。
+以降はチャンネル・サービス・BonDriver・音量の変更時と、API で表示倍率・
+全画面表示・字幕を変更したときに `status` イベントが送信されます。
 
 ```
 event: status
@@ -402,9 +411,14 @@ curl -X PUT -H "X-Api-Token: $TOKEN" -H "Content-Type: application/json" \
   -d '{"volume":30}' \
   http://192.168.0.10:8765/api/v1/volume
 
-# 最大化をトグル
+# 表示倍率を 50% に変更
 curl -X POST -H "X-Api-Token: $TOKEN" -H "Content-Type: application/json" \
-  -d '{}' \
+  -d '{"scale":50}' \
+  http://192.168.0.10:8765/api/v1/window
+
+# 全画面表示にする
+curl -X POST -H "X-Api-Token: $TOKEN" -H "Content-Type: application/json" \
+  -d '{"fullscreen":true}' \
   http://192.168.0.10:8765/api/v1/window
 
 # 字幕をオフ
@@ -434,6 +448,8 @@ curl -N -H "X-Api-Token: $TOKEN" http://192.168.0.10:8765/api/v1/events
 - チャンネル一覧の取得は UI スレッドで実行されるため、BonDriver の読み込み中は
   TVTest の操作が一時的に固まる場合があります。
 - 録画関連の操作、EPG、映像表示などの API は提供していません。
+- 表示倍率の変更は TVTest の [倍率] メニューと同じ動作のため、映像を再生していないときは
+  ウィンドウサイズは変わりません。
 - 字幕のオン/オフは `TVCaptionMod2.tvtp` の有効/無効で実現しています。
   字幕プラグインが導入されていない場合、字幕関連の API は利用できません。
 
